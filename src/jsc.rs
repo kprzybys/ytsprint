@@ -205,6 +205,16 @@ fn exchange(sock: &Path, req: &Value) -> Result<Value> {
     serde_json::from_str(&line).context("ytsprint-jsd: invalid response")
 }
 
+/// Checks that jsd answers: an empty request is rejected as a protocol error without touching its state.
+pub fn ping() -> Result<PathBuf> {
+    let sock = socket_path()?;
+    let v = exchange(&sock, &json!({}))?;
+    if v["type"] != "error" || v["kind"] != "protocol" {
+        bail!("ytsprint-jsd: unexpected answer to a ping: {v}");
+    }
+    Ok(sock)
+}
+
 /// Solves the requests. The first message is small; ejs and the player are sent only when jsd asks
 /// for them (after a restart, a new player or a new ejs) — that is protocol, not a retry.
 pub fn solve(p: &Player, requests: &[Value]) -> Result<Vec<Value>> {

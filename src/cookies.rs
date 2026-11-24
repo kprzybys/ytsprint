@@ -28,20 +28,25 @@ fn cookies_db() -> Result<PathBuf> {
 
 fn newest_cookies_db(home: &Path, config: &Path) -> Result<PathBuf> {
     let mut best: Option<(SystemTime, PathBuf)> = None;
-    for base in [
+    let mut consider = |db: PathBuf| {
+        if let Ok(m) = db.metadata().and_then(|m| m.modified())
+            && best.as_ref().is_none_or(|(t, _)| m > *t)
+        {
+            best = Some((m, db));
+        }
+    };
+    for root in [
         config.join("mozilla/firefox"), // new installations since Firefox 147
         home.join(".mozilla/firefox"),
         home.join(".var/app/org.mozilla.firefox/config/mozilla/firefox"), // Flatpak
         home.join(".var/app/org.mozilla.firefox/.mozilla/firefox"),
         home.join("snap/firefox/common/.mozilla/firefox"),
     ] {
-        let Ok(dir) = std::fs::read_dir(base) else { continue };
-        for e in dir.flatten() {
-            let db = e.path().join("cookies.sqlite");
-            if let Ok(m) = db.metadata().and_then(|m| m.modified())
-                && best.as_ref().is_none_or(|(t, _)| m > *t)
-            {
-                best = Some((m, db));
+        consider(root.join("cookies.sqlite"));
+        for parent in [root.clone(), root.join("Profiles")] {
+            let Ok(dir) = std::fs::read_dir(parent) else { continue };
+            for e in dir.flatten() {
+                consider(e.path().join("cookies.sqlite"));
             }
         }
     }
@@ -220,6 +225,8 @@ mod tests {
         assert_eq!(newest_cookies_db(&home, &config).unwrap(), old);
         let xdg = db(".config/mozilla/firefox", 10);
         assert_eq!(newest_cookies_db(&home, &config).unwrap(), xdg);
+        let nested = db(".mozilla/firefox/Profiles", 1);
+        assert_eq!(newest_cookies_db(&home, &config).unwrap(), nested);
         std::fs::remove_dir_all(&home).unwrap();
     }
 

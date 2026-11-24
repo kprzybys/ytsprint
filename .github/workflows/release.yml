@@ -1,0 +1,65 @@
+name: Release
+
+# Push a tag vX.Y.Z (matching Cargo.toml) to publish static Linux binaries for install.sh.
+# Run by hand (workflow_dispatch) it only builds them.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-latest
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tag matches Cargo.toml
+        if: github.ref_type == 'tag'
+        run: |
+          v=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          test "v$v" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME != Cargo.toml $v"; exit 1; }
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.arch }}-unknown-linux-musl
+      - run: sudo apt-get update -q && sudo apt-get install -y -q musl-tools
+      - run: cargo build --release --locked --target ${{ matrix.arch }}-unknown-linux-musl
+      - name: Static binary
+        run: |
+          out=ytsprint-${{ matrix.arch }}-linux
+          cp target/${{ matrix.arch }}-unknown-linux-musl/release/ytsprint "$out"
+          strip "$out"
+          file "$out" | grep -q 'static' || { file "$out"; exit 1; }
+          ./"$out" doctor bogus 2>&1 | grep -q 'unknown check'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ytsprint-${{ matrix.arch }}-linux
+          path: ytsprint-${{ matrix.arch }}-linux
+
+  release:
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp install.sh yt dist/
+          cd dist
+          sha256sum ytsprint-* yt install.sh > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" \
+            --notes "Install or update: see the README." ytsprint-* yt install.sh SHA256SUMS

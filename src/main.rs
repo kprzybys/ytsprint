@@ -8,9 +8,11 @@
 //!   ytsprint search <N> <query>          search: lines "id<TAB>duration_s<TAB>title" (e.g. for fzf)
 //!   ytsprint jsd                          ytsprint-jsd service: deno with the ejs solver and players in memory
 //!   ytsprint install-service              writes and enables the systemd user unit for ytsprint-jsd
+//!   ytsprint doctor [check...]            checks the installation (see doctor.rs)
 
 mod browse;
 mod cookies;
+mod doctor;
 mod extract;
 mod fsutil;
 mod jsc;
@@ -265,7 +267,13 @@ fn debug_url(args: &[String]) -> Result<()> {
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if let Err(e) = run(&args) {
-        // every error, whatever the command, is shown and logged
+        // failed doctor checks are already on screen and would bury real errors in the log
+        // (install.sh runs doctor in a loop while jsd starts)
+        if args.first().is_some_and(|a| a == "doctor") {
+            eprintln!("ytsprint: {e:#}");
+            std::process::exit(1);
+        }
+        // every other error, whatever the command, is shown and logged
         state_log(&format!(
             "ERROR {}: {e:#}",
             args.first().map(String::as_str).unwrap_or("")
@@ -281,6 +289,7 @@ fn run(args: &[String]) -> Result<()> {
         Some("search") => return search(args),
         Some("jsd") => return jsc::run_daemon(),
         Some("install-service") => return jsc::install_service(),
+        Some("doctor") => return doctor::run(&args[1..]),
         _ => {}
     }
     if !env_flag("YTSPRINT_FORCE_YTDLP") {
