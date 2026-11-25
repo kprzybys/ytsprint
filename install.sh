@@ -231,6 +231,7 @@ After=network-online.target
 
 [Service]
 Type=oneshot
+Environment=XDG_DATA_HOME=${DATA_DIR%/ytsprint}
 ExecStart=/bin/sh $DATA_DIR/install.sh --update-yt-dlp
 NoNewPrivileges=yes
 EOF
