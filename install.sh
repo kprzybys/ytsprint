@@ -38,7 +38,7 @@ while [ $# -gt 0 ]; do
 	-y | --yes) YES=1 ;;
 	--uninstall) MODE=uninstall ;;
 	--update-yt-dlp) MODE=update ;;
-	--version) VERSION=${2:?--version needs a tag, e.g. v0.1.0}; shift ;;
+	--version) VERSION=${2:?--version needs a tag, e.g. v0.2.0}; shift ;;
 	--local) LOCAL=${2:?--local needs a directory with ytsprint, yt and install.sh}; shift ;;
 	-h | --help)
 		echo "usage: sh install.sh [--yes] [--version vX.Y.Z]                 install or update"
@@ -76,9 +76,9 @@ ask() {
 
 fetch() { # url file
 	if have curl; then
-		curl -fsSL --retry 3 --connect-timeout 20 -o "$2" "$1" || die "download failed: $1"
+		curl -fsSL --connect-timeout 20 -o "$2" "$1" || die "download failed: $1"
 	elif have wget; then
-		wget -q --tries=3 --timeout=20 -O "$2" "$1" || die "download failed: $1"
+		wget -q --tries=1 --timeout=20 -O "$2" "$1" || die "download failed: $1"
 	else
 		die "needs curl or wget"
 	fi
@@ -88,7 +88,7 @@ latest_tag() { # owner/repo -> tag of its latest release (from the redirect, no 
 	if have curl; then
 		url=$(curl -fsSLI --connect-timeout 20 -o /dev/null -w '%{url_effective}' "https://github.com/$1/releases/latest")
 	else
-		url=$(wget -q -S --spider "https://github.com/$1/releases/latest" 2>&1 | sed -n 's/^ *[Ll]ocation: *//p' | tail -1)
+		url=$(wget -q -S --spider --tries=1 --timeout=20 "https://github.com/$1/releases/latest" 2>&1 | sed -n 's/^ *[Ll]ocation: *//p' | tail -1)
 	fi
 	tag=${url##*/}
 	case $tag in '' | latest) die "cannot find the latest release of $1" ;; esac

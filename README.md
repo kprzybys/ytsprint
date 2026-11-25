@@ -63,8 +63,8 @@ changing anything (`--yes` skips the question) and:
    (the first time the previous file is kept as `mpv.conf.before-ytsprint`; a `[yt]` profile of your own is left alone),
 5. runs `ytsprint doctor`, which checks all of it — run it again any time something does not play.
 
-Rerun it to update. Remove everything it installed: `sh install.sh --uninstall` (your own yt-dlp, deno, mpv and
-Firefox stay, and so does `yt`'s history).
+Rerun it to update. To remove everything it installed: `sh ~/.local/share/ytsprint/install.sh --uninstall`
+(your own yt-dlp, deno, mpv and Firefox stay, and so does `yt`'s history).
 
 <details><summary>From source instead</summary>
 
