@@ -158,6 +158,12 @@ do_uninstall() {
 		remove_mpv_block >"$MPV_CONF.ytsprint-tmp"
 		cat "$MPV_CONF.ytsprint-tmp" >"$MPV_CONF" # in place: mpv.conf may be a symlink (dotfiles)
 		rm -f "$MPV_CONF.ytsprint-tmp"
+		# what we created ourselves: an mpv.conf that did not exist before, a backup equal to the file again
+		if [ -f "$MPV_CONF.created-by-ytsprint" ] && ! [ -s "$MPV_CONF" ]; then rm -f "$MPV_CONF"; fi
+		if [ -f "$MPV_CONF.before-ytsprint" ] && [ -f "$MPV_CONF" ] && cmp -s "$MPV_CONF" "$MPV_CONF.before-ytsprint"; then
+			rm -f "$MPV_CONF.before-ytsprint"
+		fi
+		rm -f "$MPV_CONF.created-by-ytsprint"
 	fi
 	rm -f "$YTS"
 	if ours "$YT"; then rm -f "$YT"; fi
@@ -344,13 +350,15 @@ do_install() {
 
 	step "mpv profile [yt]"
 	mkdir -p "$(dirname "$MPV_CONF")"
+	[ -e "$MPV_CONF" ] || : >"$MPV_CONF.created-by-ytsprint"
 	touch "$MPV_CONF"
 	remove_mpv_block >"$TMP/mpv.conf"
 	if grep -q '^[[:space:]]*\[yt\][[:space:]]*$' "$TMP/mpv.conf"; then
 		say "$MPV_CONF already has your own [yt] profile; left unchanged."
 		say "For ytsprint it needs: script-opts-append=ytdl_hook-ytdl_path=$YTS"
 	else
-		[ -f "$MPV_CONF.before-ytsprint" ] || cp "$MPV_CONF" "$MPV_CONF.before-ytsprint"
+		[ -f "$MPV_CONF.created-by-ytsprint" ] || [ -f "$MPV_CONF.before-ytsprint" ] ||
+			cp "$MPV_CONF" "$MPV_CONF.before-ytsprint"
 		{
 			cat "$TMP/mpv.conf"
 			# profiles must come after the top-level options, so the block goes at the end
@@ -366,7 +374,7 @@ do_install() {
 			echo "$MARK_END"
 		} >"$TMP/mpv.conf.new"
 		cat "$TMP/mpv.conf.new" >"$MPV_CONF" # in place: mpv.conf may be a symlink (dotfiles)
-		say "-> $MPV_CONF (previous version: $MPV_CONF.before-ytsprint)"
+		say "-> $MPV_CONF"
 	fi
 
 	step "check"

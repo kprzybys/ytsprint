@@ -104,7 +104,10 @@ after_reboot() {
 	check "uninstall: files gone" sh -c '! ls .local/bin/yt .local/bin/ytsprint .local/share/ytsprint .config/systemd/user/ytsprint-jsd.service .config/systemd/user/ytsprint-update.timer .cache/ytsprint .local/state/ytsprint 2>/dev/null | grep -q .'
 	check "uninstall: service gone" sh -c '! systemctl --user is-active ytsprint-jsd'
 	check "uninstall: mpv.conf byte-identical to the original" cmp .config/mpv/mpv.conf mpv.conf.orig
+	check "uninstall: no leftovers next to mpv.conf" sh -c '! ls .config/mpv/*ytsprint* 2>/dev/null | grep -q .'
 	check "uninstall: yt history kept" test -s .local/state/yt/history
+	rm -f .config/mpv/mpv.conf
+	check "install + uninstall without an mpv.conf leaves none" sh -c "sh local/install.sh --yes --local ./local >nomc.log 2>&1 && grep -q '^\[yt\]' .config/mpv/mpv.conf && sh local/install.sh --uninstall --yes >>nomc.log && ! ls .config/mpv/* 2>/dev/null | grep -q ."
 	printf '#!/bin/sh\necho foreign\n' >.local/bin/yt
 	chmod +x .local/bin/yt
 	check "install leaves another program's yt alone" sh -c "sh local/install.sh --yes --local ./local >foreign.log 2>&1; grep -q 'another program' foreign.log && [ \"\$(.local/bin/yt)\" = foreign ]"
