@@ -19,7 +19,7 @@ mod jsc;
 mod locate;
 
 use anyhow::{Result, bail};
-use serde_json::json;
+use serde_json::{Value, json};
 use std::io::Write;
 use std::os::unix::process::CommandExt;
 use std::process::Command;
@@ -197,34 +197,7 @@ fn native_playlist(list: &str, cookies: bool) -> Result<()> {
 fn native_video(id: &str, cookies: bool) -> Result<()> {
     let t = Instant::now();
     let a = extract::bestaudio(id, cookies)?;
-    let ext = if a.mime.contains("webm") { "webm" } else { "m4a" };
-    let acodec = if a.mime.contains("opus") { "opus" } else { "mp4a.40.2" };
-    let out = json!({
-        "_type": "video",
-        "id": a.id,
-        "title": a.title,
-        "duration": a.duration,
-        "extractor": "youtube",
-        "extractor_key": "Youtube",
-        "webpage_url": format!("https://www.youtube.com/watch?v={}", a.id),
-        "format_id": a.itag.to_string(),
-        "url": a.url,
-        "protocol": "https",
-        "ext": ext,
-        "acodec": acodec,
-        "vcodec": "none",
-        "abr": a.bitrate as f64 / 1000.0,
-        "tbr": a.bitrate as f64 / 1000.0,
-        "asr": a.sample_rate,
-        "is_live": false,
-        "available_at": a.available_at,
-        "http_headers": {
-            "User-Agent": extract::WEB_UA,
-            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-            "Accept-Language": "en-us,en;q=0.5",
-            "Sec-Fetch-Mode": "navigate",
-        },
-    });
+    let out = video_json(&a);
     // mpv ignores available_at, so we wait ourselves (with a Premium account there is no ad: available_at = 0).
     wait_until(a.available_at);
     println!("{out}");
@@ -237,6 +210,47 @@ fn native_video(id: &str, cookies: bool) -> Result<()> {
         timings(&a)
     ));
     Ok(())
+}
+
+/// The yt-dlp JSON that mpv's ytdl_hook reads.
+fn video_json(a: &extract::Audio) -> Value {
+    let ext = if a.mime.contains("webm") { "webm" } else { "m4a" };
+    let acodec = if a.mime.contains("opus") { "opus" } else { "mp4a.40.2" };
+    let format = json!({
+        "format_id": a.itag.to_string(),
+        "url": a.url,
+        "protocol": "https",
+        "ext": ext,
+        "acodec": acodec,
+        "vcodec": "none",
+        "abr": a.bitrate as f64 / 1000.0,
+        "tbr": a.bitrate as f64 / 1000.0,
+        "asr": a.sample_rate,
+        "available_at": a.available_at,
+        "http_headers": {
+            "User-Agent": extract::WEB_UA,
+            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+            "Accept-Language": "en-us,en;q=0.5",
+            "Sec-Fetch-Mode": "navigate",
+        },
+    });
+    let mut out = json!({
+        "_type": "video",
+        "id": a.id,
+        "title": a.title,
+        "duration": a.duration,
+        "extractor": "youtube",
+        "extractor_key": "Youtube",
+        "webpage_url": format!("https://www.youtube.com/watch?v={}", a.id),
+        "is_live": false,
+        // like yt-dlp: since 0.42 mpv shows the title only for formats listed here
+        "requested_downloads": [format],
+    });
+    // and the same fields at the top level, also like yt-dlp
+    if let (Value::Object(out), Value::Object(f)) = (&mut out, format) {
+        out.extend(f);
+    }
+    out
 }
 
 fn debug_url(args: &[String]) -> Result<()> {
@@ -378,6 +392,29 @@ mod tests {
         // list= on another site is not a YouTube playlist (it goes to yt-dlp)
         assert!(target("https://example.com/watch?list=abc", true).is_none());
         assert!(target("https://example.com/watch?v=dQw4w9WgXcQ&list=abc", false).is_none());
+    }
+
+    #[test]
+    fn json_for_mpv() {
+        let a = extract::Audio {
+            id: "dQw4w9WgXcQ".into(),
+            title: "T".into(),
+            duration: Some(10),
+            url: "https://x/y".into(),
+            itag: 251,
+            mime: "audio/webm; codecs=\"opus\"".into(),
+            bitrate: 130_000,
+            sample_rate: Some(48000),
+            available_at: 0,
+            timings: vec![],
+        };
+        let v = video_json(&a);
+        let f = &v["requested_downloads"][0];
+        assert_eq!(v["title"], "T");
+        for key in ["url", "ext", "acodec", "vcodec", "http_headers", "format_id"] {
+            assert!(!f[key].is_null() && f[key] == v[key], "{key}");
+        }
+        assert_eq!((f["ext"].as_str(), f["vcodec"].as_str()), (Some("webm"), Some("none")));
     }
 
     #[test]

@@ -50,8 +50,11 @@ cycle() {
 		--disk vol=default/ytsprint-$d.qcow2,bus=virtio --osinfo detect=on,require=off \
 		--network network=default,model=virtio --graphics none --video none --sound none --noautoconsole \
 		--cloud-init user-data="$WORK/ud-$d.yaml" >/dev/null 2>&1 || { echo "VM creation failed" >>"$o"; cleanup; return; }
-	t=0; until r=$("$HERE/vm.sh" $d cat /var/lib/ytsprint-ready 2>/dev/null) || [ $t -ge 180 ]; do sleep 5; t=$((t+1)); done
+	t=0; until r=$("$HERE/vm.sh" $d cat /var/lib/ytsprint-ready 2>/dev/null) || [ $t -ge 360 ]; do sleep 5; t=$((t+1)); done
 	echo "setup exit=${r:-timeout} after ~$((t*5))s" >>"$o"
+	if [ "$r" != 0 ]; then
+		"$HERE/vm.sh" $d 'cloud-init status --long; tail -15 /var/log/ytsprint-setup.log; ps -eo etime,args | grep -E "dnf|apt|pacman" | head' >>"$o" 2>&1
+	fi
 	if [ "$r" = 0 ]; then
 		cp "$HERE/tests.sh" . && tar cf - local fake-cookies.sqlite empty-cookies.sqlite tests.sh | "$HERE/vm.sh" $d 'tar xf -'
 		"$HERE/vm.sh" $d 'sh tests.sh before-reboot' >>"$o" 2>&1
