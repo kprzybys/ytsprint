@@ -32,16 +32,18 @@ UNITS=$CONFIG_DIR/systemd/user
 MARK_BEGIN='# >>> ytsprint'
 MARK_END='# <<< ytsprint'
 
-YES=0 MODE=install VERSION=latest LOCAL=''
+YES=0 MODE=install VERSION=latest LOCAL='' PACKAGES=1
 while [ $# -gt 0 ]; do
 	case $1 in
 	-y | --yes) YES=1 ;;
+	--no-packages) PACKAGES=0 ;;
 	--uninstall) MODE=uninstall ;;
 	--update-yt-dlp) MODE=update ;;
 	--version) VERSION=${2:?--version needs a tag, e.g. v0.2.0}; shift ;;
 	--local) LOCAL=${2:?--local needs a directory with ytsprint, yt and install.sh}; shift ;;
 	-h | --help)
-		echo "usage: sh install.sh [--yes] [--version vX.Y.Z]                 install or update"
+		echo "usage: sh install.sh [--yes] [--version vX.Y.Z] [--no-packages] install or update"
+		echo "       (--no-packages: do not install missing mpv/fzf with the system's package manager)"
 		echo "       sh install.sh [--yes] --local DIR                        the same from DIR/{ytsprint,yt,install.sh}"
 		echo "       sh install.sh --update-yt-dlp                            update the installer's yt-dlp copy"
 		echo "       sh install.sh --uninstall [--yes]"
@@ -63,6 +65,39 @@ say() { printf '%s\n' "$*"; }
 step() { printf '\n==> %s\n' "$*"; }
 die() { printf 'install.sh: %s\n' "$*" >&2; exit 1; }
 have() { command -v "$1" >/dev/null 2>&1; }
+
+missing_packages() { # mpv and fzf come from the distribution (root), not from this script
+	m=''
+	for p in mpv fzf; do have $p || m="$m $p"; done
+	echo "${m# }"
+}
+
+package_command() { # packages...: the distribution's install command, empty if unknown
+	if have apt-get; then echo "apt-get install -y $*"
+	elif have dnf; then echo "dnf install -y $*"
+	elif have pacman; then echo "pacman -S --needed --noconfirm $*"
+	elif have zypper; then echo "zypper --non-interactive install $*"
+	fi
+}
+
+install_packages() { # packages...: asked for in the plan; failure is reported, not fatal
+	cmd=$(package_command "$@")
+	[ -n "$cmd" ] || { say "unknown package manager: install $* yourself"; return 0; }
+	in=/dev/null
+	(: </dev/tty) 2>/dev/null && in=/dev/tty # sudo's password prompt (curl | sh: stdin is the script)
+	if [ "$(id -u)" = 0 ]; then sudo=''
+	elif ! have sudo; then say "no sudo: install $* as root:  $cmd"; return 0
+	elif [ "$in" = /dev/tty ]; then sudo='sudo'
+	else sudo='sudo -n' # no terminal for a password (--yes without one): works only if sudo needs none
+	fi
+	step "packages: $*"
+	# shellcheck disable=SC2086 # $cmd is a command line built from fixed words and package names
+	if $sudo $cmd <"$in"; then
+		say "-> $*"
+	else
+		say "installing $* failed; run it yourself:  sudo $cmd"
+	fi
+}
 ours() { [ -f "$1" ] && grep -q "$YT_MARK" "$1"; }
 
 # Questions go to the terminal even under `curl ... | sh`, where stdin is the script itself.
@@ -277,7 +312,17 @@ do_install() {
 	say "    and keep that yt-dlp up to date with a daily systemd user timer"
 	say "  - set up and start the systemd user service ytsprint-jsd"
 	say "  - add a [yt] profile to $MPV_CONF"
+	pkgs=''
+	if [ "$PACKAGES" = 1 ]; then
+		pkgs=$(missing_packages)
+		cmd=$(package_command "$pkgs")
+		if [ -n "$pkgs" ] && [ -n "$cmd" ]; then
+			say "  - install $pkgs from your distribution: sudo $cmd (asks for your password)"
+		fi
+	fi
 	ask "Continue?" || exit 1
+	# shellcheck disable=SC2086 # word splitting of the package list is intended
+	[ -z "$pkgs" ] || install_packages $pkgs
 
 	TMP=$(mktemp -d)
 	trap 'rm -rf "$TMP"' EXIT
@@ -390,18 +435,13 @@ do_install() {
 	step "check"
 	"$YTS" doctor && ok=1 || ok=0
 
-	# mpv and fzf come from the system's package manager (root), so this script only says how
-	missing=''
-	for p in mpv fzf; do have $p || missing="$missing $p"; done
+	missing=$(missing_packages)
 	if [ -n "$missing" ]; then
-		if have apt-get; then cmd="sudo apt install$missing"
-		elif have dnf; then cmd="sudo dnf install$missing"
-		elif have pacman; then cmd="sudo pacman -S$missing"
-		elif have zypper; then cmd="sudo zypper install$missing"
-		else cmd="(install$missing with your package manager)"; fi
+		cmd=$(package_command "$missing")
 		say ""
-		say "Still missing:$missing. Install with:"
-		say "  $cmd"
+		say "Still missing: $missing. Install with:"
+		say "  ${cmd:+sudo }${cmd:-(your package manager)}"
+		missing=" $missing"
 	fi
 
 	say ""

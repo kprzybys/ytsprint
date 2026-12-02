@@ -51,19 +51,22 @@ yours are used. Otherwise the installer puts its own copies in `~/.local/share/y
 curl -fsSL https://github.com/kprzybys/ytsprint/releases/latest/download/install.sh | sh
 ```
 
-Or download [install.sh](install.sh), read it, and run `sh install.sh`. No root needed; it asks once before
-changing anything (`--yes` skips the question) and:
+Or download [install.sh](install.sh), read it, and run `sh install.sh`. It runs as your user and asks once before
+changing anything (`--yes` skips the question). Then it:
 
-1. installs the static `ytsprint` binary and the `yt` player from the latest release to `~/.local/bin`
+1. installs missing **mpv** and **fzf** from your distribution (apt, dnf, pacman or zypper) — the only step that uses
+   `sudo`, which asks for your password; `--no-packages` skips it and the installer just prints the command,
+2. installs the static `ytsprint` binary and the `yt` player from the latest release to `~/.local/bin`
    (sha256-checked; a `yt` of another program already there is left alone),
-2. downloads yt-dlp and deno into `~/.local/share/ytsprint` only if your system has no suitable ones (sha256-checked),
+3. downloads yt-dlp and deno into `~/.local/share/ytsprint` only if your system has no suitable ones (sha256-checked),
    and keeps that yt-dlp up to date with a daily systemd user timer (`ytsprint-update.timer`),
-3. sets up and starts the systemd user service `ytsprint-jsd`,
-4. adds a `[yt]` profile to the end of `~/.config/mpv/mpv.conf`, between `# >>> ytsprint` and `# <<< ytsprint`
+4. sets up and starts the systemd user service `ytsprint-jsd`,
+5. adds a `[yt]` profile to the end of `~/.config/mpv/mpv.conf`, between `# >>> ytsprint` and `# <<< ytsprint`
    (the first time the previous file is kept as `mpv.conf.before-ytsprint`; a `[yt]` profile of your own is left alone),
-5. runs `ytsprint doctor`, which checks all of it — run it again any time something does not play.
+6. runs `ytsprint doctor`, which checks all of it — run it again any time something does not play.
 
 Rerun it to update. To remove everything it installed: `sh ~/.local/share/ytsprint/install.sh --uninstall`
+(mpv and fzf stay: other programs may use them)
 (your own yt-dlp, deno, mpv and Firefox stay, and so does `yt`'s history).
 
 <details><summary>From source instead</summary>
