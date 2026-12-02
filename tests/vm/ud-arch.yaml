@@ -1,0 +1,9 @@
+#cloud-config
+hostname: ytsprint-arch
+users:
+  - name: tester
+    shell: /bin/bash
+    lock_passwd: true
+    ssh_authorized_keys: ["@KEY@"]
+runcmd:
+  - [sh, -c, "( pacman-key --init && pacman-key --populate archlinux && pacman -Syu --noconfirm --needed mpv unzip fzf ) > /var/log/ytsprint-setup.log 2>&1; echo $? > /var/lib/ytsprint-ready"]

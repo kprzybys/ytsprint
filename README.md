@@ -30,20 +30,46 @@ You find out immediately when YouTube changes something.
 
 ## Requirements
 
-- **Linux** (Unix socket, systemd user service, `XDG_RUNTIME_DIR` set — as in any normal login session).
-  Not tested elsewhere.
-- **mpv** (tested with 0.37 and 0.40).
-- **yt-dlp with the ejs solver**: the [onedir release](https://github.com/yt-dlp/yt-dlp/releases)
-  or `pip install "yt-dlp[default]"`. It is always needed: its JS challenge solver, player variant and client definitions are used for every video,
-  playlist and search, and live streams are routed to it. Old distribution packages without `yt-dlp-ejs` are skipped; ytsprint uses the first `yt-dlp` in `PATH` that has it.
-- **[deno](https://deno.com)** in `PATH` (runs the solver; the runtime yt-dlp recommends).
+- **Linux with systemd** (a normal login session: user services and `XDG_RUNTIME_DIR`), x86_64 or aarch64.
+  Distributions without systemd are not supported.
+- **mpv** from your package manager (tested with 0.35–0.42), and **fzf** for picking search results in `yt`.
 - **Firefox** (native, Flatpak or Snap) logged in to YouTube, default container only. Other browsers are not read.
-  Without an account, leave `cookies-from-browser` out of the mpv profile.
+  Without an account, take `cookies-from-browser` out of the mpv profile.
 - **YouTube Premium is strongly recommended**: without it YouTube blocks the stream (HTTP 403) during a pre-roll ad.
   ytsprint waits for the ad's full length, typically 6–7 s, so it works, just slower.
-- Rust ≥ 1.89 to build; deno also for `cargo test` (the service is tested with a real deno).
+
+The installer takes care of the rest: **yt-dlp with its ejs solver** (always needed: the solver, the player variant
+and the client definitions are used for every video, playlist and search, and live streams are routed to it) and
+**[deno](https://deno.com)** (runs the solver). If you already have them — a yt-dlp
+[onedir release](https://github.com/yt-dlp/yt-dlp/releases) or `pip install "yt-dlp[default]"`, and deno in `PATH` —
+yours are used. Otherwise the installer puts its own copies in `~/.local/share/ytsprint`; they are looked for after
+`PATH`. Old distribution packages of yt-dlp without `yt-dlp-ejs` are skipped.
 
 ## Install
+
+```sh
+curl -fsSL https://github.com/kprzybys/ytsprint/releases/latest/download/install.sh | sh
+```
+
+Or download [install.sh](install.sh), read it, and run `sh install.sh`. No root needed; it asks once before
+changing anything (`--yes` skips the question) and:
+
+1. installs the static `ytsprint` binary and the `yt` player from the latest release to `~/.local/bin`
+   (sha256-checked; a `yt` of another program already there is left alone),
+2. downloads yt-dlp and deno into `~/.local/share/ytsprint` only if your system has no suitable ones (sha256-checked),
+   and keeps that yt-dlp up to date with a daily systemd user timer (`ytsprint-update.timer`),
+3. sets up and starts the systemd user service `ytsprint-jsd`,
+4. adds a `[yt]` profile to the end of `~/.config/mpv/mpv.conf`, between `# >>> ytsprint` and `# <<< ytsprint`
+   (the first time the previous file is kept as `mpv.conf.before-ytsprint`; a `[yt]` profile of your own is left alone),
+5. runs `ytsprint doctor`, which checks all of it — run it again any time something does not play.
+
+Rerun it to update. To remove everything it installed: `sh ~/.local/share/ytsprint/install.sh --uninstall`
+(your own yt-dlp, deno, mpv and Firefox stay, and so does `yt`'s history).
+
+<details><summary>From source instead</summary>
+
+Needs Rust ≥ 1.89 ([rustup](https://rustup.rs); distribution packages are often older), deno and a yt-dlp with ejs
+in `PATH`:
 
 ```sh
 cargo install --locked --git https://github.com/kprzybys/ytsprint
@@ -54,9 +80,9 @@ ytsprint install-service     # writes and enables ~/.config/systemd/user/ytsprin
 and restarts the service. Run it again after moving either of them and after upgrading ytsprint.
 
 mpv must find `yt-dlp` in its own `PATH`; when you start mpv from a desktop launcher, that may lack
-`~/.local/bin` — set `YTSPRINT_YTDLP` then.
+`~/.local/bin` — set `YTSPRINT_YTDLP` then. For the player, copy `yt` from the repository next to the binary.
 
-mpv profile (`~/.config/mpv/mpv.conf`, profiles at the end of the file):
+mpv profile (`~/.config/mpv/mpv.conf`, profiles at the end of the file); check it with `ytsprint doctor`:
 
 ```ini
 [yt]
@@ -68,7 +94,33 @@ script-opts-append=ytdl_hook-ytdl_path=/home/<you>/.cargo/bin/ytsprint
 ytdl-raw-options-append=cookies-from-browser=firefox
 ```
 
+To remove it:
+
+```sh
+systemctl --user disable --now ytsprint-jsd
+rm ~/.config/systemd/user/ytsprint-jsd.service && systemctl --user daemon-reload
+cargo uninstall ytsprint
+rm -r ~/.cache/ytsprint ~/.local/state/ytsprint
+```
+
+Then remove the `[yt]` profile from `mpv.conf`.
+
+</details>
+
 ## Usage
+
+`yt` is the simple way in — music in the terminal:
+
+```
+yt                 resume what you played last (from where you quit)
+yt <words>         search, pick from the list (Tab = several), play
+yt -d <words>      the same, only recordings longer than an hour
+yt <URL>           play a video or a playlist (also private ones of your account)
+yt -p              your liked videos, shuffled
+yt -H              history: pick and play
+```
+
+In mpv, `h` prints the keys. `yt` keeps its history in `~/.local/state/yt/history`. Underneath it is plain mpv:
 
 ```sh
 mpv --profile=yt 'https://www.youtube.com/watch?v=...'
@@ -76,6 +128,7 @@ mpv --profile=yt --shuffle 'https://www.youtube.com/playlist?list=LL'   # liked 
 
 ytsprint search 15 'dark ambient'            # id<TAB>seconds<TAB>title, e.g. for fzf
 ytsprint --url <id|URL> --cookies            # debugging: stream URL on stdout, timings on stderr
+ytsprint doctor                              # checks yt-dlp, deno, Firefox login, the service, the mpv profile
 ytsprint install-service                     # write, enable and restart the systemd user service
 ytsprint jsd                                 # what the service runs
 ```
@@ -104,8 +157,12 @@ Details: [docs/architecture.md](docs/architecture.md). Background, rejected alte
 - **YouTube player changes**: automatic (prepared once, ~1–3 s; of the older ones only the previous player is kept).
 - **yt-dlp / ejs updates**: automatic — a new ejs is reloaded and the new yt-dlp is asked once (~0.6 s, offline) for its
   player JS variant and client definitions.
-- **deno upgrade**: `systemctl --user restart ytsprint-jsd`.
-- **ytsprint upgrade**: `cargo install ...` again, then `ytsprint install-service` (the unit may have changed too).
+- **The installer's yt-dlp copy**: updated daily by `ytsprint-update.timer`; the previous version is kept.
+  Your own yt-dlp is yours to update.
+- **ytsprint and the installer's deno copy**: run the installer again (safe to rerun; what is current is not
+  downloaded again).
+- **Your own deno upgraded**: `systemctl --user restart ytsprint-jsd`.
+- **Built from source**: `cargo install ...` again, then `ytsprint install-service` (the unit may have changed too).
 - **YouTube rejects a client** (`web_creator` / `tv_samsung` / `web` version): you get an error; the fix
   arrives with a yt-dlp update, because the definitions are read from your yt-dlp.
 - **yt-dlp from a git checkout** (editable install): ytsprint does not notice `git pull`; delete
@@ -115,13 +172,13 @@ So keep yt-dlp up to date: when YouTube breaks something, ytsprint fails until a
 
 ## Troubleshooting
 
-Look at `~/.local/state/ytsprint/log` and `systemctl --user status ytsprint-jsd`.
+Run `ytsprint doctor`. Then look at `~/.local/state/ytsprint/log` and `systemctl --user status ytsprint-jsd`.
 
 | Message or symptom | What to do |
 |---|---|
 | `ytsprint-jsd is not running` | `ytsprint install-service`, or `systemctl --user start ytsprint-jsd` |
 | `ytsprint-jsd was stuck and has been restarted` | play again; that one play failed, the service is fresh |
-| `ytsprint-jsd:` + a JavaScript error, `n challenge: …` | YouTube's new player is not supported by the solver yet: update yt-dlp |
+| `ytsprint-jsd:` + a JavaScript error, `n challenge: …` | YouTube's new player is not supported by the solver yet: update yt-dlp (the installer's copy: `systemctl --user start ytsprint-update`) |
 | `yt-dlp not found in PATH`, `no yt-dlp with the ejs solver` | install a current yt-dlp (see Requirements) or set `YTSPRINT_YTDLP` |
 | `cannot read its settings (incompatible yt-dlp?)` | yt-dlp is too old, or changed internally: update yt-dlp, then ytsprint |
 | `cookies.sqlite not found`, `no YouTube login in the Firefox cookies`, `LOGGED_IN=false` | log in to YouTube in Firefox; several profiles: set `YTSPRINT_FIREFOX_PROFILE` |
@@ -135,37 +192,27 @@ Look at `~/.local/state/ytsprint/log` and `systemctl --user status ytsprint-jsd`
 
 | Variable | Default |
 |---|---|
-| `YTSPRINT_YTDLP` | first `yt-dlp` in `PATH` that ships ejs |
+| `YTSPRINT_YTDLP` | first `yt-dlp` in `PATH` that ships ejs, then the installer's copy |
 | `YTSPRINT_EJS_DIR` | the ejs solver of that yt-dlp |
-| `YTSPRINT_DENO` | `deno` in `PATH` |
+| `YTSPRINT_DENO` | `deno` in `PATH`, then the installer's copy |
 | `YTSPRINT_FIREFOX_PROFILE` | the profile with the most recently modified `cookies.sqlite` |
 | `YTSPRINT_JSD_SOCKET` | `$XDG_RUNTIME_DIR/ytsprint-jsd.sock` |
 | `YTSPRINT_FORCE_YTDLP=1` | always use yt-dlp (for comparisons) |
 | `YTSPRINT_NO_WAIT=1` | `--url`: do not wait for the pre-roll ad |
 | `YTSPRINT_DUMP=<dir>` | save raw API responses in an existing directory (debugging; private account data) |
 
-An empty value counts as unset. `XDG_CACHE_HOME`, `XDG_STATE_HOME` and `XDG_CONFIG_HOME` are respected;
+An empty value counts as unset. `XDG_CACHE_HOME`, `XDG_STATE_HOME`, `XDG_CONFIG_HOME` and `XDG_DATA_HOME` are respected;
 `XDG_RUNTIME_DIR` is required.
 
 Files: cache in `~/.cache/ytsprint/`, log (timings, `ERROR`, `WARN`, routing to yt-dlp) in
 `~/.local/state/ytsprint/log` (rotated to `log.1` at 1 MiB). Both directories are 0700 and the files 0600: the cache
 holds account session data, and the log lists what you played. All files: [docs/architecture.md](docs/architecture.md#files).
 
-## Uninstall
-
-```sh
-systemctl --user disable --now ytsprint-jsd
-rm ~/.config/systemd/user/ytsprint-jsd.service && systemctl --user daemon-reload
-cargo uninstall ytsprint
-rm -r ~/.cache/ytsprint ~/.local/state/ytsprint
-```
-
-Then remove the `[yt]` profile from `mpv.conf`.
-
 ## Development
 
 `cargo test` needs deno (it runs the service with a stub solver) but no YouTube account and no network.
-CI runs fmt, clippy and the tests on stable Rust and `cargo check` on the oldest supported one (1.89).
+CI runs fmt, clippy, the tests and shellcheck on stable Rust and `cargo check` on the oldest supported one (1.89).
+`tests/vm/run-all.sh` tests the installer end to end in headless libvirt VMs (see its header).
 To try a build in mpv without installing it:
 `mpv --profile=yt --script-opts-append=ytdl_hook-ytdl_path=$PWD/target/release/ytsprint URL`.
 

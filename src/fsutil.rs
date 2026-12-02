@@ -62,6 +62,15 @@ pub fn cache_dir() -> Result<PathBuf> {
     Ok(dir)
 }
 
+/// ~/.local/share/ytsprint: where install.sh puts its own copies of yt-dlp and deno (not created here).
+pub fn data_dir() -> Result<PathBuf> {
+    let base = match env_path("XDG_DATA_HOME") {
+        Some(d) => d,
+        None => PathBuf::from(home()?).join(".local/share"),
+    };
+    Ok(base.join("ytsprint"))
+}
+
 /// $XDG_RUNTIME_DIR, required: the socket and the service script live there (a per-user 0700 directory).
 /// No fallback to /tmp, where another local user could plant a fake socket.
 pub fn runtime_dir() -> Result<PathBuf> {

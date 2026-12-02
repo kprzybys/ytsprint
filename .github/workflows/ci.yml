@@ -19,6 +19,7 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test
+      - run: shellcheck -s sh install.sh && shellcheck yt && shellcheck -S warning tests/vm/*.sh
 
   # the oldest supported Rust (rust-version in Cargo.toml)
   msrv:

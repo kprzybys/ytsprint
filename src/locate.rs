@@ -111,7 +111,7 @@ impl YtDlp {
 }
 
 /// Runs a program to the end with RUN_TIMEOUT. Both pipes are read while it runs (a full pipe would block it).
-fn run(cmd: &mut Command) -> Result<(ExitStatus, String, String)> {
+pub fn run(cmd: &mut Command) -> Result<(ExitStatus, String, String)> {
     let what = cmd.get_program().to_string_lossy().into_owned();
     let mut child = cmd
         .stdin(Stdio::null())
@@ -179,19 +179,35 @@ fn parse_probe(out: &str) -> Option<(Value, Settings)> {
     Some((v, settings))
 }
 
+fn executable(p: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    p.metadata()
+        .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+}
+
 /// All executable files named `name` in PATH, in order.
 pub fn in_path(name: &str) -> Vec<PathBuf> {
-    use std::os::unix::fs::PermissionsExt;
     std::env::var_os("PATH")
         .map(|p| std::env::split_paths(&p).collect::<Vec<_>>())
         .unwrap_or_default()
         .into_iter()
         .map(|d| d.join(name))
-        .filter(|p| {
-            p.metadata()
-                .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-        })
+        .filter(|p| executable(p))
         .collect()
+}
+
+/// install.sh's own copy (~/.local/share/ytsprint/<name>/<name>), if there is one.
+pub fn private_copy(name: &str) -> Option<PathBuf> {
+    let p = crate::fsutil::data_dir().ok()?.join(name).join(name);
+    executable(&p).then_some(p)
+}
+
+/// `name` in PATH, then install.sh's copy: mpv started from a desktop launcher may not have ~/.local/bin in PATH,
+/// and the copies do not shadow the user's own tools.
+fn with_private_copy(name: &str) -> Vec<PathBuf> {
+    let mut found = in_path(name);
+    found.extend(private_copy(name).filter(|p| !found.contains(p)));
+    found
 }
 
 fn has_solver(dir: &Path) -> bool {
@@ -241,7 +257,7 @@ pub fn yt_dlp() -> Result<YtDlp> {
     // candidates: $YTSPRINT_YTDLP alone, otherwise every yt-dlp in PATH in order
     let candidates = match env_path("YTSPRINT_YTDLP") {
         Some(bin) => vec![bin],
-        None => in_path("yt-dlp"),
+        None => with_private_copy("yt-dlp"),
     };
     let env_ejs = env_path("YTSPRINT_EJS_DIR");
     let cache_file = crate::fsutil::cache_dir()?.join("ytdlp-location.json");
@@ -279,7 +295,7 @@ pub fn yt_dlp() -> Result<YtDlp> {
         }
     }
     if candidates.is_empty() {
-        bail!("yt-dlp not found in PATH (set YTSPRINT_YTDLP)");
+        bail!("yt-dlp not found in PATH or ~/.local/share/ytsprint (run install.sh or set YTSPRINT_YTDLP)");
     }
     bail!(
         "no yt-dlp with the ejs solver ({}); install a current yt-dlp \
@@ -298,7 +314,7 @@ pub fn yt_dlp_for_routing() -> Result<PathBuf> {
     match yt_dlp() {
         Ok(y) => Ok(y.bin),
         Err(e) => {
-            let first = env_path("YTSPRINT_YTDLP").or_else(|| in_path("yt-dlp").into_iter().next());
+            let first = env_path("YTSPRINT_YTDLP").or_else(|| with_private_copy("yt-dlp").into_iter().next());
             first.with_context(|| format!("no yt-dlp to route to: {e:#}"))
         }
     }
@@ -309,10 +325,10 @@ pub fn deno() -> Result<PathBuf> {
     if let Some(d) = env_path("YTSPRINT_DENO") {
         return Ok(d);
     }
-    in_path("deno")
+    with_private_copy("deno")
         .into_iter()
         .next()
-        .context("deno not found in PATH (set YTSPRINT_DENO)")
+        .context("deno not found in PATH or ~/.local/share/ytsprint (run install.sh or set YTSPRINT_DENO)")
 }
 
 #[cfg(test)]

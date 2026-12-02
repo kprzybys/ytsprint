@@ -1,0 +1,9 @@
+#cloud-config
+hostname: ytsprint-ubuntu
+users:
+  - name: tester
+    shell: /bin/bash
+    lock_passwd: true
+    ssh_authorized_keys: ["@KEY@"]
+runcmd:
+  - [sh, -c, "( apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q mpv curl unzip fzf ) > /var/log/ytsprint-setup.log 2>&1; echo $? > /var/lib/ytsprint-ready"]

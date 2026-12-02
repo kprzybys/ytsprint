@@ -1,0 +1,95 @@
+#!/usr/bin/env bash
+# yt — YouTube audio in the terminal: search, pick with fzf, play in mpv. Part of ytsprint
+# (https://github.com/kprzybys/ytsprint), installed next to it by install.sh; uses `ytsprint search`
+# and mpv's [yt] profile. Needs fzf for picking.
+set -euo pipefail
+
+YTSPRINT=${YTSPRINT:-$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/ytsprint}
+STATE=${XDG_STATE_HOME:-$HOME/.local/state}/yt
+HIST=$STATE/history # lines: date<TAB>url<TAB>title
+KEYS=$STATE/mpv-keys.conf
+LIKED='https://www.youtube.com/playlist?list=LL'
+
+usage() {
+	cat <<'EOF'
+yt                 resume what you played last (from where you quit)
+yt <words>         search, pick from the list (Tab = several), play
+yt -d <words>      the same, only recordings longer than an hour
+yt <URL>           play a video or a playlist (also private ones of your account)
+yt -p              your liked videos, shuffled
+yt -H              history: pick and play
+yt -h              this help
+
+In mpv: h = keys · space pause · ←/→ 5 s · ↓/↑ 1 min · 9/0 volume · </> previous/next · q quit (position kept)
+EOF
+}
+
+need_fzf() {
+	command -v fzf >/dev/null || { echo "yt: picking needs fzf — install it with your package manager" >&2; exit 1; }
+}
+
+# fzf exits 1 (no match) or 130 (Esc) when you cancel: quietly done. Anything else is an error.
+cancelled() {
+	local st=$?
+	[[ $st == 1 || $st == 130 ]] && exit 0
+	echo "yt: fzf failed (exit $st)" >&2
+	exit "$st"
+}
+
+play() { # play <title or ""> <url> [more URLs / mpv options]
+	local title=$1 url=$2
+	shift
+	mkdir -p "$STATE"
+	printf '%s\t%s\t%s\n' "$(date '+%F %R')" "$url" "${title:-$url}" >>"$HIST"
+	# shellcheck disable=SC2016 # literal text for mpv, not shell expansions
+	printf 'h print-text "%s"\n? print-text "press h for the keys"\n' \
+		'\n──────── keys ────────\nspace    pause\n← / →    5 s back / forward\n↓ / ↑    1 min back / forward\n< / >    previous / next (Enter = next)\n9 / 0    volume down / up    m  mute\nL        loop this track\no        position and time\nq        quit (position kept: `yt` resumes)\n──────────────────────\n' >"$KEYS"
+	printf '⏳ %s\n' "${title:-$url}" >&2
+	# shellcheck disable=SC2016 # ${media-title} is expanded by mpv
+	mpv --profile=yt --input-conf="$KEYS" --save-position-on-quit \
+		--term-playing-msg='▶ ${media-title}   (h = keys)' "$@"
+}
+
+search() { # search <min seconds> <words>
+	local min=$1 query=$2 n=15 results picked
+	need_fzf
+	((min > 0)) && n=40 # the filter drops some results, so fetch more
+	results=$("$YTSPRINT" search "$n" "$query")
+	[[ -n $results ]] || { echo "yt: nothing found for \"$query\"" >&2; exit 1; }
+	picked=$(
+		awk -F'\t' -v m="$min" '$2 == "" || $2 + 0 >= m {
+			t = ($2 ~ /^[0-9]+$/) ? sprintf("%d:%02d:%02d", $2 / 3600, $2 % 3600 / 60, $2 % 60) : "—"
+			printf "https://www.youtube.com/watch?v=%s\t%8s  %s\n", $1, t, $3 }' <<<"$results" |
+			fzf --multi --delimiter='\t' --with-nth=2 --reverse --height=60% \
+				--prompt="yt: $query > " --header='Enter play · Tab pick several · Esc cancel'
+	) || cancelled
+	local urls=() url
+	while IFS=$'\t' read -r url _; do urls+=("$url"); done <<<"$picked"
+	play "$(head -1 <<<"$picked" | cut -f2- | sed 's/^ *[0-9:—]* *//')" "${urls[@]}"
+}
+
+case "${1:-}" in
+-h | --help) usage ;;
+-p) play "Liked videos (shuffled)" "$LIKED" --shuffle ;;
+-H)
+	[[ -s $HIST ]] || { echo "yt: the history is empty" >&2; exit 1; }
+	need_fzf
+	line=$(tac "$HIST" | awk -F'\t' '!seen[$2]++ { print $2 "\t" $1 "  " $3 }' |
+		fzf --delimiter='\t' --with-nth=2 --reverse --height=60% --prompt='history > ') || cancelled
+	play "$(cut -f2 <<<"$line" | cut -c19-)" "$(cut -f1 <<<"$line")"
+	;;
+"")
+	[[ -s $HIST ]] || { usage; exit 0; }
+	IFS=$'\t' read -r _ url title < <(tail -1 "$HIST")
+	echo "Resuming:" >&2
+	play "$title" "$url"
+	;;
+-d)
+	shift
+	[[ $# -gt 0 ]] || { usage; exit 1; }
+	search 3600 "$*"
+	;;
+http*://*) play "" "$@" ;;
+-*) usage; exit 1 ;;
+*) search 0 "$*" ;;
+esac
