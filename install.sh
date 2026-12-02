@@ -95,6 +95,11 @@ latest_tag() { # owner/repo -> tag of its latest release (from the redirect, no 
 	printf '%s\n' "$tag"
 }
 
+place() { # src dest: copy next to dest, then rename there (atomic; TMP may be on another filesystem, e.g. tmpfs)
+	cp "$1" "$2.ytsprint-new"
+	mv -f "$2.ytsprint-new" "$2"
+}
+
 verify() { # file name sums-file: the sums file must list `name` with the file's sha256
 	expected=$(awk -v n="$2" '$2 == n || $2 == "*" n { print $1; exit }' "$3")
 	[ -n "$expected" ] || die "$2 is not listed in its checksum file"
@@ -187,7 +192,6 @@ update_yt_dlp() {
 	fetch "https://github.com/yt-dlp/yt-dlp/releases/download/$tag/SHA2-256SUMS" "$TMP/yt-dlp.sums"
 	verify "$TMP/yt-dlp.zip" "$asset.zip" "$TMP/yt-dlp.sums"
 	mkdir -p "$DATA_DIR"
-	new=$DATA_DIR/yt-dlp-$tag
 	rm -rf "$DATA_DIR/yt-dlp.new"
 	unzip_to "$TMP/yt-dlp.zip" "$DATA_DIR/yt-dlp.new"
 	chmod 755 "$DATA_DIR/yt-dlp.new/$asset"
@@ -195,13 +199,18 @@ update_yt_dlp() {
 	got=$("$DATA_DIR/yt-dlp.new/yt-dlp" --version) || die "the downloaded yt-dlp does not run"
 	[ "$got" = "$tag" ] || die "the downloaded yt-dlp says $got, expected $tag"
 	previous=$(readlink "$DATA_DIR/yt-dlp" 2>/dev/null || true)
+	name=yt-dlp-$tag
+	# the live copy has this name (a broken copy of the same version): never delete what the link points to
+	[ "$previous" = "$name" ] && name=yt-dlp-$tag-r$$
+	new=$DATA_DIR/$name
 	rm -rf "$new"
 	mv "$DATA_DIR/yt-dlp.new" "$new"
 	[ -L "$DATA_DIR/yt-dlp" ] || rm -rf "$DATA_DIR/yt-dlp"
-	ln -s "yt-dlp-$tag" "$DATA_DIR/yt-dlp.link"
+	rm -f "$DATA_DIR/yt-dlp.link" # left by an interrupted run, ln -s would fail on it forever
+	ln -s "$name" "$DATA_DIR/yt-dlp.link"
 	mv -T -f "$DATA_DIR/yt-dlp.link" "$DATA_DIR/yt-dlp"
 	for old in "$DATA_DIR"/yt-dlp-*; do
-		case ${old##*/} in "yt-dlp-$tag" | "$previous") ;; *) rm -rf "$old" ;; esac
+		case ${old##*/} in "$name" | "$previous") ;; *) rm -rf "$old" ;; esac
 	done
 	say "-> $own ($tag)"
 }
@@ -295,13 +304,13 @@ do_install() {
 		say "downloaded $asset, yt and install.sh ($VERSION), checksums OK"
 	fi
 	chmod 755 "$TMP/ytsprint" "$TMP/yt"
-	mv -f "$TMP/ytsprint" "$YTS" # replaces a running binary safely
-	mv -f "$TMP/install.sh" "$DATA_DIR/install.sh"
+	place "$TMP/ytsprint" "$YTS"
+	place "$TMP/install.sh" "$DATA_DIR/install.sh"
 	say "-> $YTS"
 	if [ -e "$YT" ] && ! ours "$YT"; then
 		say "$YT is another program (not ytsprint's yt); left unchanged, so the \`yt\` player is not installed"
 	else
-		mv -f "$TMP/yt" "$YT"
+		place "$TMP/yt" "$YT"
 		say "-> $YT"
 		other=$(command -v yt || true)
 		if [ -n "$other" ] && [ "$other" != "$YT" ]; then
