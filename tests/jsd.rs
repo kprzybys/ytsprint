@@ -178,3 +178,25 @@ fn bad_requests_are_rejected() {
     BufReader::new(c).read_line(&mut line).unwrap();
     assert!(line.contains("\"protocol\""), "{line}");
 }
+
+// ejs 0.9 (yt-dlp 2026.12.06): core takes meriyah/astring through require(name) from `lib` and exports jsc.default.
+const LIB_V09: &str = "var lib = { meriyah: { parse: () => 0 }, astring: {} };";
+const CORE_V09: &str = r#"var jsc = (() => {
+  const m = require("meriyah");
+  return { default: function (input) {
+    m.parse(input.player);
+    return { type: "result", responses: [], preprocessed_player: input.player };
+  } };
+})();"#;
+
+#[test]
+fn ejs_with_require_and_default_export() {
+    let jsd = start();
+    let mut req = base("1234abcd-ejs0123abcd");
+    req["ejs"] = json!({"lib": LIB_V09, "core": CORE_V09});
+    req["raw"] = json!(PLAYER);
+    let v = ask(&jsd, &req);
+    assert_eq!(v["type"], "result", "{v}");
+    assert_eq!(v["responses"][0]["data"]["abc"], "cba");
+    assert_eq!(v["preprocessed_player"], PLAYER);
+}
