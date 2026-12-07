@@ -112,13 +112,24 @@ impl YtDlp {
 
 /// Runs a program to the end with RUN_TIMEOUT. Both pipes are read while it runs (a full pipe would block it).
 pub fn run(cmd: &mut Command) -> Result<(ExitStatus, String, String)> {
+    run_with_input(cmd, None)
+}
+
+/// `run` with `input` written to the program's stdin (from a thread: the program may write before it reads).
+pub fn run_with_input(cmd: &mut Command, input: Option<Vec<u8>>) -> Result<(ExitStatus, String, String)> {
     let what = cmd.get_program().to_string_lossy().into_owned();
     let mut child = cmd
-        .stdin(Stdio::null())
+        .stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .with_context(|| format!("run {what}"))?;
+    if let (Some(input), Some(mut stdin)) = (input, child.stdin.take()) {
+        std::thread::spawn(move || {
+            use std::io::Write;
+            let _ = stdin.write_all(&input); // a program that exits early closes the pipe: its output says why
+        });
+    }
     let deadline = Instant::now() + RUN_TIMEOUT;
     fn reader(mut pipe: impl Read + Send + 'static) -> mpsc::Receiver<String> {
         let (tx, rx) = mpsc::channel();
@@ -170,6 +181,26 @@ fn probe(bin: &Path) -> Result<(Value, Settings)> {
             err.trim().lines().last().unwrap_or("no output")
         )
     })
+}
+
+/// `ytsprint check-ytdlp <bin>`: whether this ytsprint works with that yt-dlp — its settings can be read and its
+/// ejs solver loads in deno the way ytsprint-jsd loads it. install.sh runs it before switching to a new yt-dlp.
+/// Nothing is cached. Without deno (a fresh install gets deno after yt-dlp) the solver is not checked.
+pub fn check_ytdlp(bin: &Path) -> Result<String> {
+    let (_, settings) = probe(bin)?;
+    let ejs = ejs_for(bin)?.with_context(|| format!("{}: no ejs solver comes with it", bin.display()))?;
+    let solver = match deno() {
+        Ok(_) => {
+            crate::jsc::check_ejs(&ejs)?;
+            "loads"
+        }
+        Err(_) => "not checked: no deno yet",
+    };
+    Ok(format!(
+        "player {}; ejs solver {} ({solver})",
+        settings.player_js,
+        ejs.display()
+    ))
 }
 
 fn parse_probe(out: &str) -> Option<(Value, Settings)> {

@@ -9,6 +9,7 @@
 //!   ytsprint jsd                          ytsprint-jsd service: deno with the ejs solver and players in memory
 //!   ytsprint install-service              writes and enables the systemd user unit for ytsprint-jsd
 //!   ytsprint doctor [check...]            checks the installation (see doctor.rs)
+//!   ytsprint check-ytdlp <yt-dlp>         whether this ytsprint works with that yt-dlp (install.sh, before an update)
 
 mod browse;
 mod cookies;
@@ -304,6 +305,7 @@ fn run(args: &[String]) -> Result<()> {
         Some("jsd") => return jsc::run_daemon(),
         Some("install-service") => return jsc::install_service(),
         Some("doctor") => return doctor::run(&args[1..]),
+        Some("check-ytdlp") => return check_ytdlp(args),
         _ => {}
     }
     if !env_flag("YTSPRINT_FORCE_YTDLP") {
@@ -325,6 +327,25 @@ fn run(args: &[String]) -> Result<()> {
     let bin = locate::yt_dlp_for_routing()?;
     let err = Command::new(&bin).args(args).exec();
     bail!("exec {}: {err}", bin.display())
+}
+
+/// Prints one line that install.sh looks for: "ytsprint check-ytdlp: ok …" or "ytsprint check-ytdlp: FAIL …".
+/// An older ytsprint hands these arguments to yt-dlp and prints neither: install.sh then switches without a check.
+fn check_ytdlp(args: &[String]) -> Result<()> {
+    let Some(bin) = args.get(1) else {
+        bail!("usage: ytsprint check-ytdlp <yt-dlp binary>")
+    };
+    match locate::check_ytdlp(std::path::Path::new(bin)) {
+        Ok(what) => {
+            println!("ytsprint check-ytdlp: ok {bin}: {what}");
+            Ok(())
+        }
+        Err(e) => {
+            println!("ytsprint check-ytdlp: FAIL {bin}: {e:#}");
+            state_log(&format!("ERROR check-ytdlp {bin}: {e:#}"));
+            std::process::exit(1)
+        }
+    }
 }
 
 fn search(args: &[String]) -> Result<()> {

@@ -129,6 +129,28 @@ async function serve(conn) {
   try { conn.close(); } catch { /* closed by the deadline */ }
 }
 
+// `--check`: ejs scripts {"lib", "core"} as JSON on stdin (no permissions needed). Loads them the way the service
+// does and runs the solver once on a tiny player, so a yt-dlp update with an incompatible ejs is caught before
+// it is switched on (`ytsprint check-ytdlp`). Prints {"ok": true} or {"ok": false, "error": "..."}.
+async function check() {
+  try {
+    const ejs = JSON.parse(await new Response(Deno.stdin.readable).text());
+    loadEjs("check", ejs);
+    if (typeof jsc !== "function") throw new Error(`ejs exports no solver function (got ${typeof jsc})`);
+    const out = jsc({ type: "player", player: CHECK_PLAYER, requests: [], output_preprocessed: true });
+    if (typeof out?.type !== "string") throw new Error(`unexpected solver output: ${JSON.stringify(out)}`);
+    console.log(JSON.stringify({ ok: true, solver: out.type }));
+  } catch (e) {
+    console.log(JSON.stringify({ ok: false, error: e instanceof Error ? `${e.message}\n${e.stack}` : `${e}` }));
+  }
+}
+const CHECK_PLAYER = "(function (g) { var ytsprint_check = function (a) { return a; }; }).call(this);";
+
+if (SOCK === "--check") {
+  await check();
+  Deno.exit(0);
+}
+
 const listener = Deno.listen({ transport: "unix", path: SOCK });
 console.error(`ytsprint-jsd: listening on ${SOCK}`);
 // connections are served concurrently; handle() itself is synchronous, so state changes do not interleave

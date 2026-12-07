@@ -132,6 +132,7 @@ mpv --profile=yt --shuffle 'https://www.youtube.com/playlist?list=LL'   # liked 
 ytsprint search 15 'dark ambient'            # id<TAB>seconds<TAB>title, e.g. for fzf
 ytsprint --url <id|URL> --cookies            # debugging: stream URL on stdout, timings on stderr
 ytsprint doctor                              # checks yt-dlp, deno, Firefox login, the service, the mpv profile
+ytsprint check-ytdlp <path to yt-dlp>        # does this ytsprint work with that yt-dlp (no cache, offline)
 ytsprint install-service                     # write, enable and restart the systemd user service
 ytsprint jsd                                 # what the service runs
 ```
@@ -161,6 +162,9 @@ Details: [docs/architecture.md](docs/architecture.md). Background, rejected alte
 - **yt-dlp / ejs updates**: automatic — a new ejs is reloaded and the new yt-dlp is asked once (~0.6 s, offline) for its
   player JS variant and client definitions.
 - **The installer's yt-dlp copy**: updated daily by `ytsprint-update.timer`; the previous version is kept.
+  A new version is switched on only when `ytsprint check-ytdlp` passes (its settings can be read and its ejs solver
+  loads); otherwise the old one stays, the timer's unit shows as failed, and a ytsprint update is needed.
+  The repository checks the latest stable and nightly yt-dlp daily (`.github/workflows/ytdlp-compat.yml`).
   Your own yt-dlp is yours to update.
 - **ytsprint and the installer's deno copy**: run the installer again (safe to rerun; what is current is not
   downloaded again).
@@ -184,6 +188,8 @@ Run `ytsprint doctor`. Then look at `~/.local/state/ytsprint/log` and `systemctl
 | `ytsprint-jsd:` + a JavaScript error, `n challenge: …` | YouTube's new player is not supported by the solver yet: update yt-dlp (the installer's copy: `systemctl --user start ytsprint-update`) |
 | `yt-dlp not found in PATH`, `no yt-dlp with the ejs solver` | install a current yt-dlp (see Requirements) or set `YTSPRINT_YTDLP` |
 | `cannot read its settings (incompatible yt-dlp?)` | yt-dlp is too old, or changed internally: update yt-dlp, then ytsprint |
+| `the ejs solver in … does not load` | yt-dlp changed how its solver loads: update ytsprint (`sh ~/.local/share/ytsprint/install.sh`) |
+| `yt-dlp X does not work with this ytsprint; kept yt-dlp Y` (update timer) | nothing breaks; update ytsprint when a release supports X |
 | `cookies.sqlite not found`, `no YouTube login in the Firefox cookies`, `LOGGED_IN=false` | log in to YouTube in Firefox; several profiles: set `YTSPRINT_FIREFOX_PROFILE` |
 | `cannot tell whether the account has Premium` | YouTube changed its page: an update of ytsprint is needed |
 | `waiting N s for the pre-roll ad` | no Premium in the cookies, or no `cookies-from-browser` in the mpv profile |
