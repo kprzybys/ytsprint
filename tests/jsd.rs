@@ -200,3 +200,44 @@ fn ejs_with_require_and_default_export() {
     assert_eq!(v["responses"][0]["data"]["abc"], "cba");
     assert_eq!(v["preprocessed_player"], PLAYER);
 }
+
+/// `jsd.js --check` (ytsprint check-ytdlp): ejs scripts on stdin, deno without any permission.
+fn check(lib: &str, core: &str) -> Value {
+    use std::process::Stdio;
+    let mut child = Command::new(deno())
+        .args([
+            "run",
+            "--no-prompt",
+            "--no-config",
+            "--no-lock",
+            "--no-npm",
+            "--no-remote",
+        ])
+        .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/src/jsd.js"))
+        .arg("--check")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("start deno");
+    let input = json!({"lib": lib, "core": core}).to_string();
+    child.stdin.take().unwrap().write_all(input.as_bytes()).unwrap();
+    let out = child.wait_with_output().unwrap();
+    serde_json::from_slice(&out.stdout).unwrap()
+}
+
+#[test]
+fn check_mode_accepts_both_ejs_styles() {
+    assert_eq!(check(LIB, CORE)["ok"], true);
+    assert_eq!(check(LIB_V09, CORE_V09)["ok"], true);
+}
+
+#[test]
+fn check_mode_reports_an_ejs_that_does_not_load() {
+    // a core that needs a library the lib does not have (like ejs 0.9 under the old loader)
+    let v = check(LIB, CORE_V09);
+    assert_eq!(v["ok"], false, "{v}");
+    assert!(v["error"].as_str().unwrap().contains("meriyah"), "{v}");
+    // a core that throws on the player
+    let v = check(LIB, r#"var jsc = function () { throw "unexpected structure"; };"#);
+    assert_eq!(v["ok"], false, "{v}");
+}

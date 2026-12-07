@@ -50,17 +50,24 @@ pub fn run(names: &[String]) -> Result<()> {
     Ok(())
 }
 
+const NEWER_YTDLP: &str = "update yt-dlp; if it is already the latest, it changed inside: update ytsprint \
+                           (sh ~/.local/share/ytsprint/install.sh), or report it";
+
 fn yt_dlp() -> Outcome {
     match crate::locate::yt_dlp() {
         // having ejs is not enough: the player variant and the clients come from it too
         Ok(y) => match y.settings() {
-            Ok(s) => Outcome::Ok(format!(
-                "{} (ejs solver: {}; player: {})",
-                y.bin.display(),
-                y.ejs_dir.display(),
-                s.player_js
-            )),
-            Err(e) => Outcome::Fail(format!("{e:#} — update yt-dlp")),
+            // and its solver must load the way ytsprint-jsd loads it (without deno yet: the deno check says so)
+            Ok(s) => match crate::locate::deno().map(|_| crate::jsc::check_ejs(&y.ejs_dir)) {
+                Ok(Err(e)) => Outcome::Fail(format!("{e:#} — {NEWER_YTDLP}")),
+                _ => Outcome::Ok(format!(
+                    "{} (ejs solver: {}; player: {})",
+                    y.bin.display(),
+                    y.ejs_dir.display(),
+                    s.player_js
+                )),
+            },
+            Err(e) => Outcome::Fail(format!("{e:#} — {NEWER_YTDLP}")),
         },
         Err(e) => Outcome::Fail(format!("{e:#}")),
     }

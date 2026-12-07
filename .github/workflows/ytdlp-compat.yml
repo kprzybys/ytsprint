@@ -1,0 +1,47 @@
+name: yt-dlp compatibility
+
+# yt-dlp updates itself daily on users' machines; ytsprint reads its internals (settings, ejs solver).
+# This checks the current ytsprint against the latest stable and nightly yt-dlp every day: a change lands in
+# nightly days before stable, and a failed run emails the repository owner. install.sh runs the same check
+# (`ytsprint check-ytdlp`) before it switches users to a new yt-dlp.
+
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        channel: [stable, nightly]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --locked
+      - name: Download yt-dlp (${{ matrix.channel }}, onedir build)
+        env:
+          REPO: ${{ matrix.channel == 'stable' && 'yt-dlp/yt-dlp' || 'yt-dlp/yt-dlp-nightly-builds' }}
+        run: |
+          base=https://github.com/$REPO/releases/latest/download
+          mkdir -p ytdlp && cd ytdlp
+          curl -fsSL --retry 3 -O "$base/yt-dlp_linux.zip" -O "$base/SHA2-256SUMS"
+          grep ' yt-dlp_linux.zip$' SHA2-256SUMS | sha256sum -c -
+          unzip -q yt-dlp_linux.zip -d dist
+          chmod 755 dist/yt-dlp_linux
+          echo "yt-dlp $(dist/yt-dlp_linux --version)" >> "$GITHUB_STEP_SUMMARY"
+      - name: ytsprint check-ytdlp
+        run: |
+          out=$(target/release/ytsprint check-ytdlp ytdlp/dist/yt-dlp_linux) && st=0 || st=$?
+          echo "$out"
+          echo "$out" >> "$GITHUB_STEP_SUMMARY"
+          exit $st

@@ -32,7 +32,7 @@ UNITS=$CONFIG_DIR/systemd/user
 MARK_BEGIN='# >>> ytsprint'
 MARK_END='# <<< ytsprint'
 
-YES=0 MODE=install VERSION=latest LOCAL='' PACKAGES=1
+YES=0 MODE=install VERSION=latest LOCAL='' PACKAGES=1 YTDLP_KEPT=0
 while [ $# -gt 0 ]; do
 	case $1 in
 	-y | --yes) YES=1 ;;
@@ -212,6 +212,23 @@ do_uninstall() {
 	exit $left
 }
 
+# yt-dlp updates itself daily, ytsprint does not, and ytsprint reads yt-dlp's internals (its settings and its ejs
+# solver): a new yt-dlp is switched on only when this ytsprint checks it is compatible. yt-dlp 2026.12.06 broke
+# every play this way. An older ytsprint has no check-ytdlp (it hands the arguments to yt-dlp, which prints neither
+# line): then there is no check.
+yt_dlp_works() {
+	[ -x "$YTS" ] || return 0
+	out=$("$YTS" check-ytdlp "$1" 2>&1) || true
+	case $out in
+	*"ytsprint check-ytdlp: ok"*) return 0 ;;
+	*"ytsprint check-ytdlp: FAIL"*)
+		printf '%s\n' "$out" | grep 'ytsprint check-ytdlp: FAIL' >&2
+		return 1
+		;;
+	*) return 0 ;;
+	esac
+}
+
 # Our copy is $DATA_DIR/yt-dlp -> yt-dlp-<tag>/. The swap is one rename of the symlink, and the previous version
 # stays, so a yt-dlp that is running right now (a live stream) keeps its files.
 update_yt_dlp() {
@@ -233,6 +250,16 @@ update_yt_dlp() {
 	ln -s "$asset" "$DATA_DIR/yt-dlp.new/yt-dlp"
 	got=$("$DATA_DIR/yt-dlp.new/yt-dlp" --version) || die "the downloaded yt-dlp does not run"
 	[ "$got" = "$tag" ] || die "the downloaded yt-dlp says $got, expected $tag"
+	if ! yt_dlp_works "$DATA_DIR/yt-dlp.new/yt-dlp"; then
+		if [ -x "$own" ]; then
+			rm -rf "$DATA_DIR/yt-dlp.new"
+			YTDLP_KEPT=1
+			say "install.sh: yt-dlp $tag does not work with this ytsprint; kept yt-dlp $("$own" --version)." >&2
+			say "  Plays keep working. When a ytsprint release supports $tag: sh $DATA_DIR/install.sh" >&2
+			return 0
+		fi
+		say "install.sh: yt-dlp $tag does not work with this ytsprint and there is no older copy: installing it anyway" >&2
+	fi
 	previous=$(readlink "$DATA_DIR/yt-dlp" 2>/dev/null || true)
 	name=yt-dlp-$tag
 	# the live copy has this name (a broken copy of the same version): never delete what the link points to
@@ -256,6 +283,8 @@ do_update() {
 	TMP=$(mktemp -d)
 	trap 'rm -rf "$TMP"' EXIT
 	update_yt_dlp
+	# the timer's unit then shows as failed (systemctl --user --failed); it tries again the next day
+	[ "$YTDLP_KEPT" = 0 ] || exit 1
 }
 
 # The timer exists only when our yt-dlp copy does: the user's own yt-dlp is theirs to update.

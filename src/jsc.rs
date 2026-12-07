@@ -56,6 +56,52 @@ impl Ejs {
     }
 }
 
+/// Loads the ejs scripts in `dir` in deno the way ytsprint-jsd does and runs the solver once (jsd.js `--check`):
+/// an incompatible ejs (yt-dlp 2026.12.06 changed how it loads its parser) fails here and not on every play.
+/// deno gets no permissions at all: the scripts arrive on stdin.
+pub fn check_ejs(dir: &Path) -> Result<()> {
+    let scripts = Ejs {
+        dir: dir.to_path_buf(),
+        tag: String::new(),
+    }
+    .scripts()?;
+    let script = fsutil::cache_dir()?.join("jsd-check.js");
+    fsutil::write_atomic(&script, JSD_SOURCE.as_bytes())?;
+    let deno = crate::locate::deno()?;
+    let (_, out, err) = crate::locate::run_with_input(
+        Command::new(&deno)
+            .args([
+                "run",
+                "--no-prompt",
+                "--no-config",
+                "--no-lock",
+                "--no-npm",
+                "--no-remote",
+            ])
+            .arg(&script)
+            .arg("--check"),
+        Some(scripts.to_string().into_bytes()),
+    )?;
+    let v: Value = out
+        .lines()
+        .find_map(|l| serde_json::from_str(l).ok())
+        .with_context(|| {
+            format!(
+                "ejs check: no answer from deno: {}",
+                err.trim().lines().last().unwrap_or("")
+            )
+        })?;
+    if v["ok"] != true {
+        let e = v["error"].as_str().unwrap_or("?");
+        bail!(
+            "the ejs solver in {} does not load: {}",
+            dir.display(),
+            e.lines().next().unwrap_or(e)
+        );
+    }
+    Ok(())
+}
+
 /// `ytsprint jsd`: starts the service (exec deno with the embedded jsd.js). Run from systemd (ytsprint-jsd.service).
 pub fn run_daemon() -> Result<()> {
     let sock = socket_path()?;
