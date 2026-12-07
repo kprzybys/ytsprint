@@ -23,9 +23,20 @@ let jsc = null;
 const players = new Map(); // player_key -> {s: {n, sig}, pre: prepared source (returned when a client lost its copy)}
 
 function loadEjs(tag, ejs) {
-  // the ejs scripts define `var jsc` (and `lib`) at top level; indirect eval = global scope
-  (0, eval)(`${ejs.lib}\nObject.assign(globalThis, lib);\n${ejs.core}\nglobalThis.__ytsprint_jsc = jsc;`);
-  jsc = globalThis.__ytsprint_jsc;
+  // the ejs scripts define `var jsc` (and `lib`) at top level; indirect eval = global scope.
+  // Older ejs reads meriyah/astring from globals; ejs 0.9 (yt-dlp 2026.12.06) calls require(name) and exports
+  // jsc.default: the same require shim as yt-dlp's (jsc/_builtin/ejs.py).
+  (0, eval)(`${ejs.lib}
+Object.assign(globalThis, lib);
+function require(name) {
+  const r = (lib?.lib ?? lib)[name];
+  if (!r) throw new Error("ejs: missing library " + name);
+  return r;
+}
+${ejs.core}
+globalThis.__ytsprint_jsc = jsc;`);
+  const j = globalThis.__ytsprint_jsc;
+  jsc = typeof j === "function" ? j : j.default;
   ejsTag = tag;
   players.clear(); // players prepared by another ejs version are not reused
 }
