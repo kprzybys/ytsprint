@@ -178,9 +178,24 @@ fn probe(bin: &Path) -> Result<(Value, Settings)> {
         format!(
             "{}: cannot read its settings (incompatible yt-dlp?): {}",
             bin.display(),
-            err.trim().lines().last().unwrap_or("no output")
+            probe_error(&err)
         )
     })
+}
+
+/// The line of yt-dlp's stderr that says why the probe printed nothing: the Python exception when the plugin failed
+/// to load (yt-dlp then goes on and ends with "no URL" usage text), else the last line.
+fn probe_error(err: &str) -> &str {
+    let lines = || err.lines().map(str::trim_end).filter(|l| !l.is_empty());
+    let exception = |l: &&str| {
+        !l.starts_with(char::is_whitespace)
+            && l.split_once(": ")
+                .is_some_and(|(name, _)| name.ends_with("Error") || name.ends_with("Exception"))
+    };
+    lines()
+        .rfind(exception)
+        .or_else(|| lines().next_back())
+        .map_or("no output", str::trim)
 }
 
 /// `ytsprint check-ytdlp <bin>`: whether this ytsprint works with that yt-dlp — its settings can be read and its
@@ -387,5 +402,20 @@ mod tests {
         }
         assert!(parse_probe(&line(tv, json!({"web": client}))).is_none()); // a client is missing
         assert!(parse_probe("yt-dlp: error: You must provide at least one URL.").is_none());
+    }
+
+    #[test]
+    fn probe_error_line() {
+        let failed_import = "Error while importing module 'yt_dlp_plugins.extractor.ytsprint_probe'\n\
+            Traceback (most recent call last):\n  File \"x.py\", line 12, in <module>\n\
+            AttributeError: type object 'YoutubeIE' has no attribute 'X'\n\n\
+            Usage: yt-dlp_linux [OPTIONS] URL [URL...]\n\n\
+            yt-dlp_linux: error: You must provide at least one URL.\nType yt-dlp --help to see a list of all options.\n";
+        assert_eq!(
+            probe_error(failed_import),
+            "AttributeError: type object 'YoutubeIE' has no attribute 'X'"
+        );
+        assert_eq!(probe_error("a\nlast line\n\n"), "last line");
+        assert_eq!(probe_error(" \n"), "no output");
     }
 }
