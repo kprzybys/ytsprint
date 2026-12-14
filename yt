@@ -18,6 +18,7 @@ yt -d <words>      the same, only recordings longer than an hour
 yt <URL>           play a video or a playlist (also private ones of your account)
 yt -p              your liked videos, shuffled
 yt -H              history: pick and play
+yt -V              versions of ytsprint and yt-dlp
 yt -h              this help
 
 In mpv: h = keys · space pause · ←/→ 5 s · ↓/↑ 1 min · 9/0 volume · </> previous/next · q quit (position kept)
@@ -70,6 +71,10 @@ search() { # search <min seconds> <words>
 
 case "${1:-}" in
 -h | --help) usage ;;
+-V | --version)
+	"$YTSPRINT" version
+	echo "yt-dlp $("$YTSPRINT" --version)"
+	;;
 -p) play "Liked videos (shuffled)" "$LIKED" --shuffle ;;
 -H)
 	[[ -s $HIST ]] || { echo "yt: the history is empty" >&2; exit 1; }
@@ -90,6 +95,10 @@ case "${1:-}" in
 	search 3600 "$*"
 	;;
 http*://*) play "" "$@" ;;
--*) usage; exit 1 ;;
+-*)
+	echo "yt: unknown option $1" >&2
+	usage >&2
+	exit 1
+	;;
 *) search 0 "$*" ;;
 esac

@@ -306,6 +306,11 @@ fn run(args: &[String]) -> Result<()> {
         Some("install-service") => return jsc::install_service(),
         Some("doctor") => return doctor::run(&args[1..]),
         Some("check-ytdlp") => return check_ytdlp(args),
+        // `--version` answers as yt-dlp does (mpv and scripts may ask it); this is ytsprint's own
+        Some("version") => {
+            println!("ytsprint {}", env!("CARGO_PKG_VERSION"));
+            return Ok(());
+        }
         _ => {}
     }
     if !env_flag("YTSPRINT_FORCE_YTDLP") {
