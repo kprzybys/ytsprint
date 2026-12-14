@@ -121,6 +121,7 @@ yt -d <words>      the same, only recordings longer than an hour
 yt <URL>           play a video or a playlist (also private ones of your account)
 yt -p              your liked videos, shuffled
 yt -H              history: pick and play
+yt -V              versions of ytsprint and yt-dlp
 ```
 
 In mpv, `h` prints the keys. `yt` keeps its history in `~/.local/state/yt/history`. Underneath it is plain mpv:
@@ -133,6 +134,7 @@ ytsprint search 15 'dark ambient'            # id<TAB>seconds<TAB>title, e.g. fo
 ytsprint --url <id|URL> --cookies            # debugging: stream URL on stdout, timings on stderr
 ytsprint doctor                              # checks yt-dlp, deno, Firefox login, the service, the mpv profile
 ytsprint check-ytdlp <path to yt-dlp>        # does this ytsprint work with that yt-dlp (no cache, offline)
+ytsprint version                             # this ytsprint's version (--version answers as yt-dlp does)
 ytsprint install-service                     # write, enable and restart the systemd user service
 ytsprint jsd                                 # what the service runs
 ```
